@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Tailor — Bespoke Suit Studio</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --surface: #131722;
+      --surface-2: #191f2e;
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #f3f5f9;
+      --muted: #8f98ab;
+      --gold: #d6b25e;
+      --gold-soft: rgba(214, 178, 94, 0.14);
+      --error: #ff7676;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background:
+        radial-gradient(900px 500px at 15% -10%, rgba(214, 178, 94, 0.10), transparent 60%),
+        radial-gradient(700px 400px at 90% 0%, rgba(92, 124, 250, 0.08), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      padding: 40px 18px 64px;
+    }
+    .container { max-width: 940px; margin: 0 auto; }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 28px;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--gold);
+      background: var(--gold-soft);
+      border: 1px solid rgba(214, 178, 94, 0.28);
+      padding: 5px 10px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+      font-weight: 600;
+    }
+    h1 {
+      margin: 0;
+      font-size: 32px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+    }
+    .subtitle { color: var(--muted); margin: 6px 0 0; font-size: 14px; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+      gap: 18px;
+      margin-bottom: 18px;
+    }
+    .card {
+      background: linear-gradient(180deg, var(--surface) 0%, #10141e 100%);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35);
+    }
+    .dropzone {
+      position: relative;
+      border: 1.5px dashed rgba(255, 255, 255, 0.16);
+      border-radius: 12px;
+      background: var(--surface-2);
+      padding: 22px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--gold);
+      background: rgba(214, 178, 94, 0.06);
+    }
+    .dropzone input {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+      width: 100%;
+      height: 100%;
+    }
+    .drop-title { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+    .drop-hint { font-size: 12px; color: var(--muted); }
+    .preview {
+      margin-top: 14px;
+      width: 100%;
+      height: 230px;
+      object-fit: contain;
+      background: #0b0d12;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      display: none;
+    }
+
+    label.field-label {
+      display: block;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 8px;
+      font-weight: 600;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      align-items: flex-end;
+    }
+    .field { flex: 1; min-width: 190px; }
+    input[type="text"], select {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 15px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    input[type="text"]:focus, select:focus { border-color: var(--gold); }
+    .btn {
+      background: linear-gradient(135deg, #e5c46d 0%, #c69c3d 100%);
+      color: #111318;
+      border: none;
+      border-radius: 10px;
+      padding: 13px 26px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.12s, filter 0.2s;
+    }
+    .btn:hover { filter: brightness(1.06); transform: translateY(-1px); }
+    .btn:disabled { opacity: 0.6; cursor: wait; transform: none; }
+
+    .checkbox-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 13px;
+      margin-top: 14px;
+      cursor: pointer;
+    }
+    .error { color: var(--error); margin-top: 12px; font-size: 14px; display: none; }
+
+    #results { margin-top: 22px; display: none; }
+    .results-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td {
+      padding: 11px 12px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+    }
+    th {
+      color: var(--muted);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    tr.highlight td { color: var(--gold); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div>
+        <div class="badge">Bespoke Suit Measurement</div>
+        <h1>AI Tailor Studio</h1>
+        <p class="subtitle">Upload a front &amp; side photo, enter height, and get instant suit measurements in cm &amp; inches.</p>
+      </div>
+    </div>
+
+    <form id="measure-form">
+      <div class="grid">
+        <div class="card">
+          <label class="field-label">1. Front Photo</label>
+          <div class="dropzone" id="front-zone">
+            <input id="front" name="front" type="file" accept="image/*" />
+            <div class="drop-title">Drop front photo or click to browse</div>
+            <div class="drop-hint">A-pose, full body head-to-toe</div>
+          </div>
+          <img id="front-preview" class="preview" alt="Front preview" />
+        </div>
+
+        <div class="card">
+          <label class="field-label">2. Side Photo</label>
+          <div class="dropzone" id="side-zone">
+            <input id="side" name="side" type="file" accept="image/*" />
+            <div class="drop-title">Drop side photo or click to browse</div>
+            <div class="drop-hint">90° profile, full body head-to-toe</div>
+          </div>
+          <img id="side-preview" class="preview" alt="Side preview" />
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="controls">
+          <div class="field">
+            <label class="field-label" for="height">3. Height (cm or inches)</label>
+            <input id="height" name="height" type="text" placeholder='175 cm or 5&#39;9"' value="175 cm" required />
+          </div>
+          <div class="field">
+            <label class="field-label" for="fit">4. Suit Fit</label>
+            <select id="fit" name="fit">
+              <option value="slim">Slim Fit</option>
+              <option value="tailored" selected>Tailored Fit</option>
+              <option value="classic">Classic Fit</option>
+              <option value="relaxed">Relaxed Fit</option>
+            </select>
+          </div>
+          <div>
+            <button id="submit-btn" class="btn" type="submit">Measure Suit</button>
+          </div>
+        </div>
+        <label class="checkbox-row">
+          <input id="demo" name="demo" type="checkbox" />
+          Demo mode (test with synthetic silhouette if ONNX models aren't added yet)
+        </label>
+        <div id="error-box" class="error"></div>
+      </div>
+    </form>
+
+    <div id="results" class="card">
+      <div class="results-head">
+        <h3 style="margin: 0; font-size: 18px;">Tailoring Sheet</h3>
+        <span class="badge" id="fit-label" style="margin: 0;"></span>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Measurement</th>
+            <th class="num">cm</th>
+            <th class="num">inches</th>
+          </tr>
+        </thead>
+        <tbody id="results-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    function bindDropzone(inputId, zoneId, imgId) {
+      const input = document.getElementById(inputId);
+      const zone = document.getElementById(zoneId);
+      const img = document.getElementById(imgId);
+
+      function showFile(file) {
+        if (!file) { img.style.display = "none"; return; }
+        img.src = URL.createObjectURL(file);
+        img.style.display = "block";
+      }
+
+      input.addEventListener("change", () => showFile(input.files[0]));
+      zone.addEventListener("dragover", (e) => { e.preventDefault(); zone.classList.add("dragover"); });
+      zone.addEventListener("dragleave", () => zone.classList.remove("dragover"));
+      zone.addEventListener("drop", () => zone.classList.remove("dragover"));
+    }
+    bindDropzone("front", "front-zone", "front-preview");
+    bindDropzone("side", "side-zone", "side-preview");
+
+    const form = document.getElementById("measure-form");
+    const errorBox = document.getElementById("error-box");
+    const resultsCard = document.getElementById("results");
+    const resultsBody = document.getElementById("results-body");
+    const fitLabel = document.getElementById("fit-label");
+    const submitBtn = document.getElementById("submit-btn");
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errorBox.style.display = "none";
+      resultsCard.style.display = "none";
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Measuring...";
+
+      try {
+        const formData = new FormData();
+        const isDemo = document.getElementById("demo").checked;
+        formData.append("height", document.getElementById("height").value);
+        formData.append("fit", document.getElementById("fit").value);
+        formData.append("demo", isDemo ? "true" : "false");
+
+        const frontFile = document.getElementById("front").files[0];
+        const sideFile = document.getElementById("side").files[0];
+        if (!isDemo && (!frontFile || !sideFile)) {
+          throw new Error("Please select both a front photo and a side photo (or enable Demo mode).");
+        }
+        if (frontFile) formData.append("front", frontFile);
+        if (sideFile) formData.append("side", sideFile);
+
+        const res = await fetch("/api/measure", { method: "POST", body: formData });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Measurement failed");
+
+        const rows = [
+          ["Height", data.height, false],
+          ["Neck", data.neck, false],
+          ["Shoulder Width", data.shoulder_width, false],
+          ["Body Chest", data.body_chest, false],
+          ["Suit Chest", data.suit_chest, true],
+          ["Body Waist", data.body_waist, false],
+          ["Suit Waist", data.suit_waist, true],
+          ["Body Hip", data.body_hip, false],
+          ["Suit Hip", data.suit_hip, true],
+          ["Sleeve Length", data.sleeve_length, false],
+          ["Inseam", data.inseam, false],
+          ["Outseam", data.outseam, false],
+          ["Body Thigh", data.body_thigh, false],
+          ["Suit Thigh", data.suit_thigh, true],
+        ];
+
+        fitLabel.textContent = `${data.fit} fit`;
+        resultsBody.innerHTML = rows
+          .map(([name, m, hi]) =>
+            `<tr class="${hi ? "highlight" : ""}"><td>${name}</td><td class="num">${m.cm.toFixed(1)}</td><td class="num">${m.inches.toFixed(1)}</td></tr>`
+          )
+          .join("");
+        resultsCard.style.display = "block";
+      } catch (err) {
+        errorBox.textContent = err.message;
+        errorBox.style.display = "block";
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Measure Suit";
+      }
+    });
+  </script>
+</body>
+</html>

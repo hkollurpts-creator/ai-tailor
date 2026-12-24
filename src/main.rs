@@ -1,6 +1,7 @@
-//! CLI entrypoint for AI Tailor.
+//! CLI & Web UI entrypoint for AI Tailor.
 //!
 //! Examples:
+//!   cargo run -- --serve
 //!   cargo run -- --front front.jpg --side side.jpg --height "175 cm" --fit slim
 //!   cargo run -- --demo --height "5'9\"" --fit tailored --save-features features.json
 //!   cargo run -- --validate ground_truth.csv
@@ -11,6 +12,7 @@ mod suit;
 mod tailor;
 mod units;
 mod validate;
+mod web;
 
 use std::path::PathBuf;
 
@@ -28,16 +30,24 @@ use crate::validate::validate_csv;
     about = "Estimate suit tailoring measurements (cm & inches) from front/side photos, height, and fit."
 )]
 struct Cli {
+    /// Start the local web upload UI (http://127.0.0.1:3000).
+    #[arg(long)]
+    serve: bool,
+
+    /// Port for the web UI when --serve is enabled.
+    #[arg(long, default_value_t = 3000)]
+    port: u16,
+
     /// Path to the front-view photo (standing straight in an A-pose).
-    #[arg(long, required_unless_present_any = ["demo", "validate"])]
+    #[arg(long, required_unless_present_any = ["demo", "validate", "serve"])]
     front: Option<PathBuf>,
 
     /// Path to the side-view photo (90-degree profile).
-    #[arg(long, required_unless_present_any = ["demo", "validate"])]
+    #[arg(long, required_unless_present_any = ["demo", "validate", "serve"])]
     side: Option<PathBuf>,
 
     /// Person's real height as text (e.g. "175 cm", "1.75 m", "5'9\"", "69 in").
-    #[arg(long, required_unless_present = "validate")]
+    #[arg(long, required_unless_present_any = ["validate", "serve"])]
     height: Option<String>,
 
     /// Suit fit preference (controls garment ease added to body measurements).
@@ -73,8 +83,13 @@ struct Cli {
     demo: bool,
 }
 
-fn main() -> Result<()> {
+#[tokio::main]
+async fn main() -> Result<()> {
     let cli = Cli::parse();
+
+    if cli.serve {
+        return web::serve(cli.port, cli.seg_model, cli.pose_model, cli.seg_size).await;
+    }
 
     if let Some(csv_path) = &cli.validate {
         let report = validate_csv(csv_path)?;
