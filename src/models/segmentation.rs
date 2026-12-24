@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{anyhow, Context, Result};
 use image::{imageops::FilterType, DynamicImage, GenericImageView};
 use ndarray::Array4;
 use ort::{session::Session, value::Tensor};
@@ -21,8 +21,13 @@ impl SegmentationModel {
     ///
     /// Default input size for U²-Net is `320x320`, MODNet is `512x512`, and RMBG-1.4 is `1024x1024`.
     pub fn load(model_path: impl AsRef<Path>, input_width: u32, input_height: u32) -> Result<Self> {
-        let session = Session::builder()?
-            .with_intra_threads(4)?
+        let env = ort::init()
+            .build()
+            .map_err(|e| anyhow!("failed to initialize ONNX Runtime: {e}"))?;
+        let session = Session::builder(&env)
+            .map_err(|e| anyhow!("failed to create ONNX session builder: {e}"))?
+            .with_intra_threads(4)
+            .map_err(|e| anyhow!("failed to configure ONNX threads: {e}"))?
             .commit_from_file(model_path.as_ref())
             .with_context(|| {
                 format!(

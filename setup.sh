@@ -13,7 +13,7 @@ echo "==> Setting up AI Tailor in: $PROJECT_DIR"
 # 1. Install Rust toolchain (rustup + cargo) if missing
 if ! command -v cargo >/dev/null 2>&1; then
   echo "==> Rust not found. Installing via rustup..."
-  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path
   # shellcheck source=/dev/null
   source "$HOME/.cargo/env"
 else

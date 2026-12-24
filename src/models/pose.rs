@@ -59,8 +59,13 @@ pub struct PoseModel {
 
 impl PoseModel {
     pub fn load(model_path: impl AsRef<Path>) -> Result<Self> {
-        let session = Session::builder()?
-            .with_intra_threads(4)?
+        let env = ort::init()
+            .build()
+            .map_err(|e| anyhow!("failed to initialize ONNX Runtime: {e}"))?;
+        let session = Session::builder(&env)
+            .map_err(|e| anyhow!("failed to create ONNX session builder: {e}"))?
+            .with_intra_threads(4)
+            .map_err(|e| anyhow!("failed to configure ONNX threads: {e}"))?
             .commit_from_file(model_path.as_ref())
             .with_context(|| {
                 format!(
