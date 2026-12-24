@@ -13,9 +13,11 @@ Estimate tailoring body measurements in **centimeters (cm)** and **inches** from
 ai-tailor/
 ├── Cargo.toml                 # Dependencies (ort, image, ndarray, clap, serde)
 └── src/
-    ├── main.rs                # CLI entrypoint (--front, --side, --height, --demo, --json)
+    ├── main.rs                # CLI entrypoint (--front, --side, --height, --fit, --validate)
     ├── units.rs               # Flexible height parser & cm/inch Measurement type
     ├── geometry.rs            # Pixel-to-cm calibration, torso slicing, Ramanujan ellipse math
+    ├── suit.rs                # SuitFit ease profiles & training feature logging
+    ├── validate.rs            # MAE & ±2cm accuracy validation against tape-measure CSVs
     ├── tailor.rs              # High-level AiTailor pipeline + synthetic --demo mode
     └── models/
         ├── mod.rs

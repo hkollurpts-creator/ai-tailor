@@ -1,39 +1,56 @@
 //! CLI entrypoint for AI Tailor.
 //!
-//! Example:
-//!   cargo run -- --front front.jpg --side side.jpg --height "175 cm"
-//!   cargo run -- --demo --height "5'9\""
+//! Examples:
+//!   cargo run -- --front front.jpg --side side.jpg --height "175 cm" --fit slim
+//!   cargo run -- --demo --height "5'9\"" --fit tailored --save-features features.json
+//!   cargo run -- --validate ground_truth.csv
 
 mod geometry;
 mod models;
+mod suit;
 mod tailor;
 mod units;
+mod validate;
 
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use clap::Parser;
 
+use crate::suit::SuitFit;
 use crate::tailor::{run_demo, AiTailor};
 use crate::units::parse_height_to_cm;
+use crate::validate::validate_csv;
 
 #[derive(Debug, Parser)]
 #[command(
     name = "ai-tailor",
-    about = "Estimate tailoring body measurements (cm & inches) from front/side photos and height."
+    about = "Estimate suit tailoring measurements (cm & inches) from front/side photos, height, and fit."
 )]
 struct Cli {
     /// Path to the front-view photo (standing straight in an A-pose).
-    #[arg(long, required_unless_present = "demo")]
+    #[arg(long, required_unless_present_any = ["demo", "validate"])]
     front: Option<PathBuf>,
 
     /// Path to the side-view photo (90-degree profile).
-    #[arg(long, required_unless_present = "demo")]
+    #[arg(long, required_unless_present_any = ["demo", "validate"])]
     side: Option<PathBuf>,
 
     /// Person's real height as text (e.g. "175 cm", "1.75 m", "5'9\"", "69 in").
+    #[arg(long, required_unless_present = "validate")]
+    height: Option<String>,
+
+    /// Suit fit preference (controls garment ease added to body measurements).
+    #[arg(long, value_enum, default_value_t = SuitFit::Tailored)]
+    fit: SuitFit,
+
+    /// Path to save raw extracted features as JSON (for continuous calibration training).
     #[arg(long)]
-    height: String,
+    save_features: Option<PathBuf>,
+
+    /// Validate predictions against a ground-truth CSV (`label,predicted_cm,actual_cm`).
+    #[arg(long)]
+    validate: Option<PathBuf>,
 
     /// Path to the segmentation ONNX model (e.g. RMBG-1.4, U2-Net, or MODNet).
     #[arg(long, default_value = "models/rmbg-1.4.onnx")]
@@ -58,11 +75,19 @@ struct Cli {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
-    let height_cm = parse_height_to_cm(&cli.height)
-        .with_context(|| format!("invalid --height value '{}'", cli.height))?;
 
-    let measurements = if cli.demo {
-        run_demo(height_cm)?
+    if let Some(csv_path) = &cli.validate {
+        let report = validate_csv(csv_path)?;
+        report.print();
+        return Ok(());
+    }
+
+    let height_str = cli.height.as_deref().expect("clap enforces --height");
+    let height_cm = parse_height_to_cm(height_str)
+        .with_context(|| format!("invalid --height value '{height_str}'"))?;
+
+    let (measurements, features) = if cli.demo {
+        run_demo(height_cm, cli.fit)?
     } else {
         let front_path = cli.front.as_ref().expect("clap enforces --front");
         let side_path = cli.side.as_ref().expect("clap enforces --side");
@@ -77,8 +102,18 @@ fn main() -> Result<()> {
             &cli.pose_model,
             (cli.seg_size, cli.seg_size),
         )?;
-        tailor.measure_from_images(&front_img, &side_img, height_cm)?
+        tailor.measure_from_images(&front_img, &side_img, height_cm, cli.fit)?
     };
+
+    if let Some(features_path) = &cli.save_features {
+        let json = serde_json::to_string_pretty(&features)?;
+        std::fs::write(features_path, json).with_context(|| {
+            format!(
+                "failed to write training features to {}",
+                features_path.display()
+            )
+        })?;
+    }
 
     if cli.json {
         println!("{}", serde_json::to_string_pretty(&measurements)?);

@@ -1,4 +1,4 @@
-//! High-level AI Tailor pipeline: combines front/side photos and height into body measurements.
+//! High-level AI Tailor pipeline: combines front/side photos, height, and suit fit into measurements.
 
 use std::path::Path;
 
@@ -11,42 +11,52 @@ use crate::geometry::{
 };
 use crate::models::pose::{PoseKeypoints, PoseModel};
 use crate::models::segmentation::SegmentationModel;
+use crate::suit::{RawBodyFeatures, SuitFit, TrainingFeatureRecord};
 use crate::units::Measurement;
 
 const MASK_THRESHOLD: f32 = 0.5;
 
-/// Complete set of tailoring measurements in both centimeters and inches.
+/// Complete set of body and suit garment measurements in both centimeters and inches.
 #[derive(Debug, Clone, Serialize)]
 pub struct TailorMeasurements {
+    pub fit: SuitFit,
     pub height: Measurement,
     pub neck: Measurement,
     pub shoulder_width: Measurement,
-    pub chest: Measurement,
-    pub waist: Measurement,
-    pub hip: Measurement,
+    pub body_chest: Measurement,
+    pub suit_chest: Measurement,
+    pub body_waist: Measurement,
+    pub suit_waist: Measurement,
+    pub body_hip: Measurement,
+    pub suit_hip: Measurement,
     pub sleeve_length: Measurement,
     pub inseam: Measurement,
     pub outseam: Measurement,
-    pub thigh: Measurement,
+    pub body_thigh: Measurement,
+    pub suit_thigh: Measurement,
 }
 
 impl TailorMeasurements {
     /// Prints a clean, human-readable tailoring measurement table.
     pub fn print_table(&self) {
-        println!("\n=== AI Tailor Measurements ===");
+        println!("\n=== AI Tailor Measurements (Suit Fit: {}) ===", self.fit);
         println!("{:<18} | {:>10} | {:>10}", "Measurement", "cm", "inches");
         println!("{:-<18}-+-{:-<10}-+-{:-<10}", "", "", "");
         let rows = [
             ("Height", self.height),
             ("Neck", self.neck),
             ("Shoulder Width", self.shoulder_width),
-            ("Chest", self.chest),
-            ("Waist", self.waist),
-            ("Hip", self.hip),
+            ("Body Chest", self.body_chest),
+            ("Suit Chest", self.suit_chest),
+            ("Body Waist", self.body_waist),
+            ("Suit Waist", self.suit_waist),
+            ("Body Hip", self.body_hip),
+            ("Suit Hip", self.suit_hip),
             ("Sleeve Length", self.sleeve_length),
             ("Inseam", self.inseam),
             ("Outseam", self.outseam),
-            ("Thigh", self.thigh),
+            ("Body Thigh", self.body_thigh),
+            ("Suit Thigh", self.suit_thigh),
         ];
         for (name, m) in rows {
             println!("{:<18} | {:>8.1}   | {:>8.1}", name, m.cm, m.inches);
@@ -74,14 +84,14 @@ impl AiTailor {
         Ok(Self { segmentation, pose })
     }
 
-    /// Estimates tailoring measurements from front image, side image, and real height (in cm).
+    /// Estimates body & suit measurements from front image, side image, real height (cm), and fit.
     pub fn measure_from_images(
         &mut self,
         front_img: &DynamicImage,
         side_img: &DynamicImage,
         height_cm: f64,
-    ) -> Result<TailorMeasurements> {
-        // 1. Run segmentation and pose estimation on both views.
+        fit: SuitFit,
+    ) -> Result<(TailorMeasurements, TrainingFeatureRecord)> {
         let front_mask = self
             .segmentation
             .predict(front_img)
@@ -100,25 +110,31 @@ impl AiTailor {
             .predict(side_img)
             .context("side image pose detection failed")?;
 
-        compute_measurements(height_cm, &front_mask, &side_mask, &front_pose, &side_pose)
+        compute_measurements(
+            height_cm,
+            fit,
+            &front_mask,
+            &side_mask,
+            &front_pose,
+            &side_pose,
+        )
     }
 }
 
-/// Computes all tailoring measurements from calibrated masks and 2D pose landmarks.
+/// Computes all body + suit measurements and returns a training-ready feature record.
 pub fn compute_measurements(
     height_cm: f64,
+    fit: SuitFit,
     front_mask: &BodyMask,
     side_mask: &BodyMask,
     front_pose: &PoseKeypoints,
     side_pose: &PoseKeypoints,
-) -> Result<TailorMeasurements> {
-    // Calibrate each view independently so minor camera distance differences are handled.
+) -> Result<(TailorMeasurements, TrainingFeatureRecord)> {
     let front_cm_per_px = calibrate_cm_per_pixel(height_cm, front_mask, MASK_THRESHOLD)
         .ok_or_else(|| anyhow!("could not detect full body silhouette in front photo"))?;
     let side_cm_per_px = calibrate_cm_per_pixel(height_cm, side_mask, MASK_THRESHOLD)
         .ok_or_else(|| anyhow!("could not detect full body silhouette in side photo"))?;
 
-    // Anatomical vertical landmarks (y-coordinates in pixels).
     let front_shoulder_c = front_pose.shoulder_center();
     let front_hip_c = front_pose.hip_center();
     let side_shoulder_c = side_pose.shoulder_center();
@@ -127,11 +143,6 @@ pub fn compute_measurements(
     let front_torso_h = (front_hip_c.y - front_shoulder_c.y).max(1.0);
     let side_torso_h = (side_hip_c.y - side_shoulder_c.y).max(1.0);
 
-    // Slice heights as fractions along the torso:
-    // - Neck: slightly above shoulder line
-    // - Chest: ~28% down from shoulders to hips
-    // - Waist: ~68% down from shoulders to hips (narrowest natural waist region)
-    // - Hip: at hip joint level
     let front_neck_y = (front_shoulder_c.y - 0.14 * front_torso_h).max(0.0);
     let side_neck_y = (side_shoulder_c.y - 0.14 * side_torso_h).max(0.0);
 
@@ -141,7 +152,6 @@ pub fn compute_measurements(
     let front_waist_y = front_shoulder_c.y + 0.68 * front_torso_h;
     let side_waist_y = side_shoulder_c.y + 0.68 * side_torso_h;
 
-    // Circumferences via front width + side depth -> Ramanujan ellipse perimeter.
     let neck_cm = slice_circumference(
         front_mask,
         side_mask,
@@ -186,9 +196,10 @@ pub fn compute_measurements(
         side_cm_per_px,
     );
 
-    // Thigh: ~25% down from hip to knee (using left leg as reference).
-    let front_thigh_y = front_pose.left_hip.y + 0.25 * (front_pose.left_knee.y - front_pose.left_hip.y);
-    let side_thigh_y = side_pose.left_hip.y + 0.25 * (side_pose.left_knee.y - side_pose.left_hip.y);
+    let front_thigh_y =
+        front_pose.left_hip.y + 0.25 * (front_pose.left_knee.y - front_pose.left_hip.y);
+    let side_thigh_y =
+        side_pose.left_hip.y + 0.25 * (side_pose.left_knee.y - side_pose.left_hip.y);
     let thigh_cm = slice_circumference(
         front_mask,
         side_mask,
@@ -200,7 +211,6 @@ pub fn compute_measurements(
         side_cm_per_px,
     );
 
-    // Linear measurements from front 2D pose landmarks.
     let shoulder_width_cm =
         front_pose.left_shoulder.distance_to(&front_pose.right_shoulder) * front_cm_per_px;
 
@@ -212,23 +222,48 @@ pub fn compute_measurements(
         * front_cm_per_px;
     let sleeve_length_cm = (left_sleeve_cm + right_sleeve_cm) * 0.5;
 
-    let outseam_cm =
-        front_pose.left_hip.distance_to(&front_pose.left_ankle) * front_cm_per_px;
-    // Inseam starts slightly below the hip joint (crotch level ≈ 8% of leg length below hip).
+    let outseam_cm = front_pose.left_hip.distance_to(&front_pose.left_ankle) * front_cm_per_px;
     let inseam_cm = outseam_cm * 0.92;
 
-    Ok(TailorMeasurements {
+    let (chest_ease, waist_ease, hip_ease, thigh_ease) = fit.ease_cm();
+
+    let measurements = TailorMeasurements {
+        fit,
         height: Measurement::from_cm(height_cm),
         neck: Measurement::from_cm(neck_cm),
         shoulder_width: Measurement::from_cm(shoulder_width_cm),
-        chest: Measurement::from_cm(chest_cm),
-        waist: Measurement::from_cm(waist_cm),
-        hip: Measurement::from_cm(hip_cm),
+        body_chest: Measurement::from_cm(chest_cm),
+        suit_chest: Measurement::from_cm(chest_cm + chest_ease),
+        body_waist: Measurement::from_cm(waist_cm),
+        suit_waist: Measurement::from_cm(waist_cm + waist_ease),
+        body_hip: Measurement::from_cm(hip_cm),
+        suit_hip: Measurement::from_cm(hip_cm + hip_ease),
         sleeve_length: Measurement::from_cm(sleeve_length_cm),
         inseam: Measurement::from_cm(inseam_cm),
         outseam: Measurement::from_cm(outseam_cm),
-        thigh: Measurement::from_cm(thigh_cm),
-    })
+        body_thigh: Measurement::from_cm(thigh_cm),
+        suit_thigh: Measurement::from_cm(thigh_cm + thigh_ease),
+    };
+
+    let features = TrainingFeatureRecord {
+        height_cm,
+        fit,
+        front_cm_per_px,
+        side_cm_per_px,
+        raw_body_cm: RawBodyFeatures {
+            neck: neck_cm,
+            shoulder_width: shoulder_width_cm,
+            chest: chest_cm,
+            waist: waist_cm,
+            hip: hip_cm,
+            sleeve_length: sleeve_length_cm,
+            inseam: inseam_cm,
+            outseam: outseam_cm,
+            thigh: thigh_cm,
+        },
+    };
+
+    Ok((measurements, features))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -252,21 +287,23 @@ fn slice_circumference(
 
 /// Generates a synthetic front/side silhouette and pose for `--demo` mode so users
 /// can test the measurement pipeline before downloading `.onnx` weights.
-pub fn run_demo(height_cm: f64) -> Result<TailorMeasurements> {
+pub fn run_demo(
+    height_cm: f64,
+    fit: SuitFit,
+) -> Result<(TailorMeasurements, TrainingFeatureRecord)> {
     let w = 200u32;
     let h = 400u32;
     let mut front_data = vec![0.0_f32; (w * h) as usize];
     let mut side_data = vec![0.0_f32; (w * h) as usize];
 
-    // Person spans y = 20..380 (360 px tall).
     for y in 20..380u32 {
         let half_w = match y {
-            20..=60 => 14,   // head
-            61..=80 => 10,   // neck
-            81..=145 => 32,  // chest
-            146..=195 => 26, // waist
-            196..=230 => 33, // hips
-            _ => 12,         // legs
+            20..=60 => 14,
+            61..=80 => 10,
+            81..=145 => 32,
+            146..=195 => 26,
+            196..=230 => 33,
+            _ => 12,
         };
         let half_d = match y {
             20..=60 => 16,
@@ -285,10 +322,22 @@ pub fn run_demo(height_cm: f64) -> Result<TailorMeasurements> {
         }
     }
 
-    let front_mask = BodyMask { width: w, height: h, data: front_data };
-    let side_mask = BodyMask { width: w, height: h, data: side_data };
+    let front_mask = BodyMask {
+        width: w,
+        height: h,
+        data: front_data,
+    };
+    let side_mask = BodyMask {
+        width: w,
+        height: h,
+        data: side_data,
+    };
 
-    let pt = |x: f32, y: f32| Point2D { x, y, confidence: 0.99 };
+    let pt = |x: f32, y: f32| Point2D {
+        x,
+        y,
+        confidence: 0.99,
+    };
     let make_pose = |cx: f32, shoulder_half: f32, hip_half: f32| PoseKeypoints {
         nose: pt(cx, 40.0),
         left_eye: pt(cx - 4.0, 36.0),
@@ -312,5 +361,12 @@ pub fn run_demo(height_cm: f64) -> Result<TailorMeasurements> {
     let front_pose = make_pose(100.0, 38.0, 20.0);
     let side_pose = make_pose(100.0, 4.0, 4.0);
 
-    compute_measurements(height_cm, &front_mask, &side_mask, &front_pose, &side_pose)
+    compute_measurements(
+        height_cm,
+        fit,
+        &front_mask,
+        &side_mask,
+        &front_pose,
+        &side_pose,
+    )
 }
