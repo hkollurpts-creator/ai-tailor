@@ -85,13 +85,23 @@ It outputs **body and suit garment measurements** (neck, shoulder width, chest, 
 
 ---
 
-## 5. How the Model Keeps Learning (Future Roadmap)
+## 5. Accuracy Targets & Continuous Learning Loop
 
+### Realistic Accuracy Limits
+- **Why 0.05 cm (0.5 mm) is not physically possible from 2D photos:**
+  - At ~2.5 m camera distance, **1 pixel ≈ 0.15–0.25 cm**.
+  - Normal breathing changes chest/waist circumference by **1–2 cm**.
+  - Even two human tailors using a physical tape typically differ by **0.5–1.0 cm**.
+- **Target Accuracy:** **~0.5–1.5 cm**, which is tailor-grade for custom suits (suits include **6–15 cm** of garment ease and seam allowances).
+
+### How the Model Keeps Learning
 - **Stage 1 (Current):** Pretrained Segmentation + Pose + Geometry.
-- **Stage 2 (Continuous Learning):**
-  - Every run can save raw extracted features via `--save-features`.
-  - When a tailor adjusts a measurement, you pair the raw features with the tailor's final number.
-  - Train a lightweight **Suit Calibration Model** (XGBoost or small neural net → `.onnx`) to predict exact garment adjustments.
+- **Stage 2 (Continuous Learning Loop):**
+  1. **Control Inputs:** Fitted clothing, plain background, camera at waist height (~2.5 m away), neutral A-pose.
+  2. **Log Features:** Save raw extracted features (`--save-features`) on every measurement run.
+  3. **Record Tailor Corrections:** Whenever a tailor adjusts a measurement, pair `(raw_features → final_tailor_cm)`.
+  4. **Retrain Calibrator:** Periodically train a lightweight regression/neural model (`suit_calibrator.onnx`) on all accumulated corrections.
+  5. **Validation Gate (`--validate`):** Only deploy a new calibrator if Mean Absolute Error (MAE) improves on a held-out real-customer test CSV.
 - **Stage 3 (Suit Visualization / Virtual Try-On):**
   - Feed `(front photo, pose, suit reference photo)` into a GPU Virtual Try-On model (e.g., **CatVTON** / **IDM-VTON**) to show how the customer looks wearing the tailored suit.
 
