@@ -59,10 +59,8 @@ pub struct PoseModel {
 
 impl PoseModel {
     pub fn load(model_path: impl AsRef<Path>) -> Result<Self> {
-        let env = ort::init()
-            .build()
-            .map_err(|e| anyhow!("failed to initialize ONNX Runtime: {e}"))?;
-        let session = Session::builder(&env)
+        let env = crate::models::shared_ort_env()?;
+        let session = Session::builder(env)
             .map_err(|e| anyhow!("failed to create ONNX session builder: {e}"))?
             .with_intra_threads(4)
             .map_err(|e| anyhow!("failed to configure ONNX threads: {e}"))?
