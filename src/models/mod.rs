@@ -1,6 +1,6 @@
 //! Machine learning model wrappers powered by ONNX Runtime (`ort`).
 
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
 use anyhow::{anyhow, Result};
 use ort::environment::Environment;
@@ -8,13 +8,13 @@ use ort::environment::Environment;
 pub mod pose;
 pub mod segmentation;
 
-static ORT_ENV: OnceLock<Arc<Environment>> = OnceLock::new();
+static ORT_ENV: OnceLock<Environment> = OnceLock::new();
 
 /// Returns the shared process-global ONNX Runtime `Environment`.
 ///
 /// `ort` allows only one `Environment` per process, so both `SegmentationModel`
 /// and `PoseModel` share this instance.
-pub fn shared_ort_env() -> Result<&'static Arc<Environment>> {
+pub fn shared_ort_env() -> Result<&'static Environment> {
     if let Some(env) = ORT_ENV.get() {
         return Ok(env);
     }
